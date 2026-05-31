@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import List
 
-from langchain_community.llms import Ollama
-from langchain.prompts import PromptTemplate
+from langchain_ollama import OllamaLLM
+from langchain_core.prompts import PromptTemplate
 
 from memory.session_store import get_history
 
@@ -39,7 +39,7 @@ def _get_llm() -> Ollama:
     if _llm is None:
         import os
         model = os.getenv("OLLAMA_MODEL", "llama3")
-        _llm = Ollama(model=model, temperature=0)
+        _llm = OllamaLLM(model=model, temperature=0)
     return _llm
 
 

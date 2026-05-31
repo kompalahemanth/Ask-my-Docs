@@ -8,8 +8,8 @@ from __future__ import annotations
 import os
 from typing import Generator, List
 
-from langchain_community.llms import Ollama
-from langchain.prompts import ChatPromptTemplate, SystemMessagePromptTemplate, HumanMessagePromptTemplate
+from langchain_ollama import OllamaLLM
+from langchain_core.prompts import ChatPromptTemplate, SystemMessagePromptTemplate, HumanMessagePromptTemplate
 
 from generation.prompts import SYSTEM_PROMPT, USER_TEMPLATE
 
@@ -24,7 +24,7 @@ def _get_llm(streaming: bool = False) -> Ollama:
     global _llm, _llm_stream
     if streaming:
         if _llm_stream is None:
-            _llm_stream = Ollama(
+            _llm_stream = OllamaLLM(
                 model=OLLAMA_MODEL,
                 base_url=OLLAMA_BASE_URL,
                 temperature=0.1,
@@ -33,7 +33,7 @@ def _get_llm(streaming: bool = False) -> Ollama:
         return _llm_stream
     else:
         if _llm is None:
-            _llm = Ollama(
+            _llm = OllamaLLM(
                 model=OLLAMA_MODEL,
                 base_url=OLLAMA_BASE_URL,
                 temperature=0.1,
