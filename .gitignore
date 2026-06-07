@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Data directories (large files, not for git)
+data/chroma/
+data/uploads/
+data/sessions.db
+data/bm25_index.pkl
+
+# Eval outputs (generated, not committed)
+eval/ragas_input.json
+eval/scores.json
+
+# Node
+ui/node_modules/
+ui/dist/
+ui/.env.local
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files
+.env
+.env.local
+.env.*.local
+
+# Pytest cache
+.pytest_cache/
+.cache/
+htmlcov/
+.coverage

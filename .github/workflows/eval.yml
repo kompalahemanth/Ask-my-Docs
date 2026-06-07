@@ -1,0 +1,54 @@
+name: RAG Eval CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve &
+          sleep 5
+          ollama pull llama3
+
+      - name: Ingest golden documents (if any test docs exist)
+        run: |
+          if [ -d "eval/test_docs" ]; then
+            python ingestion/ingest.py --path eval/test_docs/
+          fi
+
+      - name: Run eval pipeline
+        run: python eval/eval_pipeline.py
+
+      - name: Score with Ragas
+        run: python eval/ragas_scorer.py
+
+      - name: Assert quality thresholds
+        run: pytest eval/ci_eval.py -v
+
+      - name: Upload scores artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ragas-scores
+          path: eval/scores.json
