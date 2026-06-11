@@ -1,45 +1,31 @@
 """
-query_rewriter.py — LangGraph node that injects conversation history into the query,
-resolving pronouns like "it", "that", "the same rule", "those", etc.
+query_rewriter.py — LangGraph node that resolves pronouns in follow-up questions.
+Uses prompts/rewriter_prompt.py for the LLM call.
 """
 
 from __future__ import annotations
 
+import os
 from typing import List
 
 from langchain_ollama import OllamaLLM
-from langchain_core.prompts import PromptTemplate
-
+from prompts.rewriter_prompt import rewriter_prompt
 from memory.session_store import get_history
 
-REWRITE_PROMPT = PromptTemplate.from_template(
-    """You are a query rewriter for a document Q&A system.
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
-Given the conversation history and a new follow-up question, rewrite the follow-up
-question to be fully self-contained — resolve all pronouns and references.
-
-Rules:
-- If the question is already self-contained, return it unchanged.
-- Do NOT answer the question. Only rewrite it.
-- Output ONLY the rewritten question. No preamble, no explanation.
-
-Conversation history:
-{history}
-
-Follow-up question: {question}
-
-Rewritten question:"""
-)
-
-_llm: Ollama | None = None
+_llm: OllamaLLM | None = None
 
 
-def _get_llm() -> Ollama:
+def _get_llm() -> OllamaLLM:
     global _llm
     if _llm is None:
-        import os
-        model = os.getenv("OLLAMA_MODEL", "llama3")
-        _llm = OllamaLLM(model=model, temperature=0)
+        _llm = OllamaLLM(
+            model=OLLAMA_MODEL,
+            base_url=OLLAMA_BASE_URL,
+            temperature=0,
+        )
     return _llm
 
 
@@ -49,24 +35,26 @@ def _format_history(turns: List[dict]) -> str:
     lines = []
     for t in turns:
         lines.append(f"User: {t.get('question', '')}")
-        lines.append(f"Assistant: {t.get('answer', '')[:300]}")  # truncate long answers
+        lines.append(f"Assistant: {t.get('answer', '')[:300]}")
     return "\n".join(lines)
 
 
 def rewrite_query(question: str, session_id: str) -> str:
     """
     Rewrite the question using conversation history.
-    Returns the rewritten (self-contained) question string.
+    Returns the rewritten self-contained question string.
     """
     history = get_history(session_id)
     if not history:
-        return question  # nothing to resolve
+        return question
 
     history_str = _format_history(history)
-    chain = REWRITE_PROMPT | _get_llm()
+    chain = rewriter_prompt | _get_llm()
 
-    rewritten = chain.invoke({"history": history_str, "question": question})
+    rewritten = chain.invoke({
+        "history": history_str,
+        "question": question,
+    })
+
     rewritten = rewritten.strip().strip('"').strip("'")
-
-    # Safety: if LLM returned empty string, fall back
     return rewritten if rewritten else question

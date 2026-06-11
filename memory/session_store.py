@@ -1,14 +1,16 @@
 """
 session_store.py — SQLite (dev) / Redis (prod) session store.
-Keyed by session_id. Each session holds a list of conversation turns.
+Now also stores critic verdict and retry_count per turn.
 
 Turn schema:
     {
-        "turn_id": str,
-        "question": str,        # original user question
-        "rewritten": str,       # query after rewriting
-        "answer": str,          # LLM answer
-        "chunk_ids": List[str], # IDs of chunks used to generate answer
+        "turn_id":      str,
+        "question":     str,
+        "rewritten":    str,
+        "answer":       str,
+        "chunk_ids":    List[str],
+        "verdict":      str,   # "pass" | "fail" | "fallback"
+        "retry_count":  int,
     }
 """
 
@@ -21,11 +23,10 @@ import uuid
 from pathlib import Path
 from typing import List
 
-BACKEND = os.getenv("SESSION_BACKEND", "sqlite")  # "sqlite" | "redis"
+BACKEND = os.getenv("SESSION_BACKEND", "sqlite")
 SQLITE_DB = Path(os.getenv("SQLITE_DB_PATH", "data/sessions.db"))
 MAX_HISTORY_TURNS = int(os.getenv("MAX_HISTORY_TURNS", "5"))
 
-# ── SQLite backend ──────────────────────────────────────────────────────────
 
 def _get_sqlite_conn() -> sqlite3.Connection:
     SQLITE_DB.parent.mkdir(parents=True, exist_ok=True)
@@ -55,11 +56,8 @@ def _conn() -> sqlite3.Connection:
     return _sqlite_conn
 
 
-# ── Redis backend ───────────────────────────────────────────────────────────
-
 def _get_redis():
     import redis
-
     return redis.Redis(
         host=os.getenv("REDIS_HOST", "localhost"),
         port=int(os.getenv("REDIS_PORT", 6379)),
@@ -68,17 +66,14 @@ def _get_redis():
     )
 
 
-# ── Public API ───────────────────────────────────────────────────────────────
-
 def save_turn(session_id: str, turn: dict) -> None:
-    """Append a turn to the session history."""
     if "turn_id" not in turn:
         turn["turn_id"] = str(uuid.uuid4())
 
     if BACKEND == "redis":
         r = _get_redis()
         r.rpush(f"session:{session_id}", json.dumps(turn))
-        r.expire(f"session:{session_id}", 86400 * 7)  # 7-day TTL
+        r.expire(f"session:{session_id}", 86400 * 7)
     else:
         c = _conn()
         row_count = c.execute(
@@ -92,7 +87,6 @@ def save_turn(session_id: str, turn: dict) -> None:
 
 
 def get_history(session_id: str, last_n: int = MAX_HISTORY_TURNS) -> List[dict]:
-    """Return the last N turns for a session (oldest first)."""
     if BACKEND == "redis":
         r = _get_redis()
         raw = r.lrange(f"session:{session_id}", -last_n, -1)
