@@ -1,6 +1,8 @@
 """
 query_rewriter.py — LangGraph node that resolves pronouns in follow-up questions.
 Uses prompts/rewriter_prompt.py for the LLM call.
+
+Uses Google Gemini via langchain-google-genai.
 """
 
 from __future__ import annotations
@@ -8,23 +10,30 @@ from __future__ import annotations
 import os
 from typing import List
 
-from langchain_ollama import OllamaLLM
+from langchain_google_genai import ChatGoogleGenerativeAI
 from prompts.rewriter_prompt import rewriter_prompt
 from memory.session_store import get_history
 
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 
-_llm: OllamaLLM | None = None
+NUM_PREDICT = int(os.getenv("REWRITER_MAX_OUTPUT_TOKENS", "100"))
+
+_llm: ChatGoogleGenerativeAI | None = None
 
 
-def _get_llm() -> OllamaLLM:
+def _get_llm() -> ChatGoogleGenerativeAI:
     global _llm
     if _llm is None:
-        _llm = OllamaLLM(
-            model=OLLAMA_MODEL,
-            base_url=OLLAMA_BASE_URL,
+        if not GOOGLE_API_KEY:
+            raise ValueError(
+                "GOOGLE_API_KEY is not set. Add it to your .env file."
+            )
+        _llm = ChatGoogleGenerativeAI(
+            model=GEMINI_MODEL,
+            google_api_key=GOOGLE_API_KEY,
             temperature=0,
+            max_output_tokens=NUM_PREDICT,
         )
     return _llm
 
@@ -51,10 +60,11 @@ def rewrite_query(question: str, session_id: str) -> str:
     history_str = _format_history(history)
     chain = rewriter_prompt | _get_llm()
 
-    rewritten = chain.invoke({
+    response = chain.invoke({
         "history": history_str,
         "question": question,
     })
 
-    rewritten = rewritten.strip().strip('"').strip("'")
+    raw = response.content if hasattr(response, "content") else str(response)
+    rewritten = raw.strip().strip('"').strip("'")
     return rewritten if rewritten else question

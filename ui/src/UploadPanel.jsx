@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect } from "react";
 
-const API = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 export default function UploadPanel({ onDocUploaded, docs }) {
   const inputRef = useRef(null);
@@ -8,7 +8,6 @@ export default function UploadPanel({ onDocUploaded, docs }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Fetch existing docs on mount
   useEffect(() => {
     fetch(`${API}/documents`)
       .then((r) => r.json())
@@ -21,24 +20,41 @@ export default function UploadPanel({ onDocUploaded, docs }) {
   const uploadFile = async (file) => {
     const allowed = [".pdf", ".md", ".txt", ".text"];
     const ext = "." + file.name.split(".").pop().toLowerCase();
+
     if (!allowed.includes(ext)) {
-      setError(`Unsupported file type: ${ext}. Allowed: PDF, MD, TXT`);
+      setError(`Unsupported file type: ${ext}`);
       return;
     }
 
     setUploading(true);
     setError(null);
+
     const form = new FormData();
     form.append("file", file);
 
     try {
-      const res = await fetch(`${API}/upload`, { method: "POST", body: form });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Upload failed");
+      const res = await fetch(`${API}/upload`, {
+        method: "POST",
+        body: form,
+      });
+
+      // IMPORTANT: safe parsing
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error("Server returned invalid response");
       }
-      const data = await res.json();
-      onDocUploaded({ name: data.filename, chunks: data.chunks });
+
+      if (!res.ok || data.status === "error") {
+        throw new Error(data.message || "Upload failed");
+      }
+
+      onDocUploaded({
+        name: data.filename,
+        chunks: data.chunks,
+      });
+
     } catch (e) {
       setError(e.message);
     } finally {
@@ -49,8 +65,7 @@ export default function UploadPanel({ onDocUploaded, docs }) {
   const onDrop = (e) => {
     e.preventDefault();
     setDragging(false);
-    const files = Array.from(e.dataTransfer.files);
-    files.forEach(uploadFile);
+    Array.from(e.dataTransfer.files).forEach(uploadFile);
   };
 
   const onInputChange = (e) => {
@@ -63,7 +78,7 @@ export default function UploadPanel({ onDocUploaded, docs }) {
       <h2 className="panel-title">Documents</h2>
 
       <div
-        className={`drop-zone ${dragging ? "drop-zone--active" : ""} ${uploading ? "drop-zone--uploading" : ""}`}
+        className={`drop-zone ${dragging ? "active" : ""} ${uploading ? "uploading" : ""}`}
         onClick={() => !uploading && inputRef.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
@@ -72,37 +87,30 @@ export default function UploadPanel({ onDocUploaded, docs }) {
         <input
           ref={inputRef}
           type="file"
-          accept=".pdf,.md,.txt,.text"
           multiple
+          accept=".pdf,.md,.txt,.text"
           style={{ display: "none" }}
           onChange={onInputChange}
         />
+
         {uploading ? (
-          <span className="drop-zone-text">⏳ Ingesting…</span>
+          <p>Uploading & Processing...</p>
         ) : (
-          <>
-            <span className="drop-zone-icon">📂</span>
-            <span className="drop-zone-text">
-              Drop PDF / MD / TXT here<br />
-              <small>or click to browse</small>
-            </span>
-          </>
+          <p>
+            📂 Drop files here or click to upload
+          </p>
         )}
       </div>
 
-      {error && <p className="upload-error">{error}</p>}
+      {error && <p style={{ color: "red" }}>{error}</p>}
 
       <div className="doc-list">
         {docs.length === 0 ? (
-          <p className="doc-list-empty">No documents ingested yet.</p>
+          <p>No documents yet</p>
         ) : (
           docs.map((doc) => (
-            <div key={doc.name} className="doc-item">
-              <span className="doc-icon">📄</span>
-              <div className="doc-info">
-                <span className="doc-name">{doc.name}</span>
-                <span className="doc-chunks">{doc.chunks} chunks</span>
-              </div>
+            <div key={doc.name}>
+              📄 {doc.name} ({doc.chunks} chunks)
             </div>
           ))
         )}

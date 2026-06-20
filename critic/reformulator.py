@@ -1,28 +1,37 @@
 """
 reformulator.py — rewrites the search query after a critic failure.
 Uses the critic feedback to produce a better retrieval query.
+
+Uses Google Gemini via langchain-google-genai.
 """
 
 from __future__ import annotations
 
 import os
 
-from langchain_ollama import OllamaLLM
+from langchain_google_genai import ChatGoogleGenerativeAI
 from prompts.reformulator_prompt import reformulator_prompt
 
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 
-_llm: OllamaLLM | None = None
+NUM_PREDICT = int(os.getenv("REFORMULATOR_MAX_OUTPUT_TOKENS", "100"))
+
+_llm: ChatGoogleGenerativeAI | None = None
 
 
-def _get_llm() -> OllamaLLM:
+def _get_llm() -> ChatGoogleGenerativeAI:
     global _llm
     if _llm is None:
-        _llm = OllamaLLM(
-            model=OLLAMA_MODEL,
-            base_url=OLLAMA_BASE_URL,
+        if not GOOGLE_API_KEY:
+            raise ValueError(
+                "GOOGLE_API_KEY is not set. Add it to your .env file."
+            )
+        _llm = ChatGoogleGenerativeAI(
+            model=GEMINI_MODEL,
+            google_api_key=GOOGLE_API_KEY,
             temperature=0.3,
+            max_output_tokens=NUM_PREDICT,
         )
     return _llm
 
@@ -39,11 +48,12 @@ def reformulate(
     """
     chain = reformulator_prompt | _get_llm()
 
-    new_query = chain.invoke({
+    response = chain.invoke({
         "question": question,
         "critic_feedback": critic_feedback,
         "previous_query": previous_query,
     })
 
-    new_query = new_query.strip().strip('"').strip("'")
+    raw = response.content if hasattr(response, "content") else str(response)
+    new_query = raw.strip().strip('"').strip("'")
     return new_query if new_query else question

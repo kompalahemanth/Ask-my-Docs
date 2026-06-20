@@ -20,9 +20,9 @@ from ingestion.ingest import ingest_file
 from ingestion.bm25_builder import BM25_INDEX_PATH, load_index, build_and_save
 from retrieval.vector_store import get_collection
 from memory.session_store import clear_session, get_history
-
+from dotenv import load_dotenv
 app = FastAPI(title="Ask My Docs API", version="2.0.0")
-
+load_dotenv()  # Load environment variables from .env file  
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -173,25 +173,52 @@ async def ask_stream(
 async def upload_document(file: UploadFile = File(...)):
     allowed = {".pdf", ".md", ".txt", ".text"}
     suffix = Path(file.filename).suffix.lower()
+
     if suffix not in allowed:
         raise HTTPException(400, f"Unsupported file type: {suffix}")
 
-    dest = UPLOAD_DIR / file.filename
-    content = await file.read()
-    dest.write_bytes(content)
-
     try:
+        # Save file
+        dest = UPLOAD_DIR / file.filename
+        content = await file.read()
+        dest.write_bytes(content)
+
+        # Ingest
         chunks = ingest_file(dest)
+
+        # Safety check (CRITICAL)
+        if not chunks:
+            return {
+                "filename": file.filename,
+                "chunks": 0,
+                "status": "warning",
+                "message": "No text extracted (PDF may be scanned or empty)"
+            }
+
+        # BM25 update
         if BM25_INDEX_PATH.exists():
             _, existing = load_index()
             all_chunks = existing + chunks
         else:
             all_chunks = chunks
-        build_and_save(all_chunks)
-        return {"filename": file.filename, "chunks": len(chunks), "status": "ingested"}
-    except Exception as e:
-        raise HTTPException(500, f"Ingestion failed: {str(e)}")
 
+        build_and_save(all_chunks)
+
+        return {
+            "filename": file.filename,
+            "chunks": len(chunks),
+            "status": "success",
+            "message": "Document ingested successfully"
+        }
+
+    except Exception as e:
+        # IMPORTANT: never crash frontend fetch
+        return {
+            "filename": file.filename,
+            "chunks": 0,
+            "status": "error",
+            "message": str(e)
+        }
 
 @app.get("/documents")
 def list_documents():
